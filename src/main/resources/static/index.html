@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sistema Automotivo</title>
+<style>
+body{font-family:Arial,sans-serif;background:#f5f7fa;margin:0;color:#1f2937}
+.wrap{max-width:1100px;margin:30px auto;padding:0 18px}
+h1{margin-bottom:6px} h2{font-size:18px}
+.card{background:#fff;border-radius:12px;padding:18px;margin:16px 0;box-shadow:0 2px 10px #0001}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+.grid+.grid{margin-top:10px}
+input,select,button{padding:10px;border:1px solid #cbd5e1;border-radius:8px}
+button{background:#111827;color:#fff;cursor:pointer}
+table{width:100%;border-collapse:collapse}
+th,td{padding:9px;border-bottom:1px solid #e5e7eb;text-align:left;font-size:14px}
+.muted{color:#64748b} .erro{color:#b91c1c} .ok{color:#166534}
+#msg{position:sticky;top:0;background:#f5f7fa;padding:8px 0;font-weight:bold}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Sistema Automotivo</h1>
+<p class="muted">Gestão de Estoque de Veículos - UniFECAF</p>
+<div id="msg"></div>
+
+<div class="card"><h2>Marcas e modelos</h2>
+  <form id="formMarca" class="grid"><input name="nome" placeholder="Nova marca" required><button>Cadastrar marca</button></form>
+  <form id="formModelo" class="grid"><select name="marcaId" id="selMarca" required></select><input name="nome" placeholder="Novo modelo" required><button>Cadastrar modelo</button></form>
+</div>
+
+<div class="card"><h2 id="tituloVeiculo">Cadastrar veículo</h2>
+  <form id="formVeiculo" class="grid">
+    <select name="tipo" id="tipo"><option>CARRO</option><option>MOTO</option></select>
+    <select name="modeloId" id="selModelo" required></select>
+    <input name="ano" type="number" placeholder="Ano" required>
+    <input name="cor" placeholder="Cor" required>
+    <input name="preco" type="number" step="0.01" placeholder="Preço" required>
+    <input name="quilometragem" type="number" placeholder="Quilometragem" required>
+    <select name="status"><option>DISPONIVEL</option><option>RESERVADO</option><option>VENDIDO</option><option>DESCONTINUADO</option></select>
+    <input name="quantidadePortas" type="number" placeholder="Portas (carro)">
+    <input name="tipoCombustivel" placeholder="Combustível (carro)">
+    <input name="cilindradas" type="number" placeholder="Cilindradas (moto)">
+    <input name="tipoPartida" placeholder="Partida (moto)">
+    <button>Salvar veículo</button>
+    <button type="reset">Limpar</button>
+  </form>
+</div>
+
+<div class="card"><h2>Filtro</h2>
+  <form id="formFiltro" class="grid">
+    <select name="tipo"><option value="">Todos os tipos</option><option>CARRO</option><option>MOTO</option></select>
+    <input name="marca" placeholder="Marca">
+    <input name="modelo" placeholder="Modelo">
+    <input name="ano" type="number" placeholder="Ano">
+    <input name="precoMin" type="number" placeholder="Preço mínimo">
+    <input name="precoMax" type="number" placeholder="Preço máximo">
+    <select name="status"><option value="">Todos os status</option><option>DISPONIVEL</option><option>RESERVADO</option><option>VENDIDO</option><option>DESCONTINUADO</option></select>
+    <button>Pesquisar</button>
+    <button type="reset">Limpar filtro</button>
+  </form>
+</div>
+
+<div class="card"><h2>Veículos</h2>
+  <table>
+    <thead><tr><th>ID</th><th>Tipo</th><th>Marca</th><th>Modelo</th><th>Ano</th><th>Cor</th><th>Preço</th><th>Km</th><th>Status</th><th>Detalhe</th><th>Ações</th></tr></thead>
+    <tbody id="lista"></tbody>
+  </table>
+</div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let idEmEdicao = null;
+
+async function api(url, metodo = 'GET', corpo) {
+  const r = await fetch(url, {method: metodo, headers: {'Content-Type': 'application/json'},
+                              body: corpo ? JSON.stringify(corpo) : undefined});
+  const d = r.status === 204 ? null : await r.json();
+  if (!r.ok) {
+    const campos = d.campos ? ': ' + Object.entries(d.campos).map(([c, m]) => c + ' ' + m).join(', ') : '';
+    throw new Error((d.erro || 'Erro inesperado') + campos);
+  }
+  return d;
+}
+
+function avisar(texto, erro) {
+  $('msg').className = erro ? 'erro' : 'ok';
+  $('msg').textContent = texto;
+}
+
+const dados = form => Object.fromEntries([...new FormData(form)].filter(([, v]) => v !== ''));
+
+async function carregar() {
+  const marcas = await api('/api/marcas');
+  const modelos = await api('/api/modelos');
+  const marcaAtual = $('selMarca').value, modeloAtual = $('selModelo').value;
+  $('selMarca').replaceChildren(...marcas.map(m => new Option(m.nome, m.id)));
+  $('selModelo').replaceChildren(...modelos.map(m => new Option(m.marca.nome + ' ' + m.nome, m.id)));
+  if (marcaAtual) $('selMarca').value = marcaAtual;
+  if (modeloAtual) $('selModelo').value = modeloAtual;
+  const veiculos = await api('/api/veiculos?' + new URLSearchParams(dados($('formFiltro'))));
+  $('lista').replaceChildren(...veiculos.map(linha));
+}
+
+function linha(v) {
+  const tr = document.createElement('tr');
+  const detalhe = v.tipo === 'CARRO' ? v.quantidadePortas + ' portas, ' + v.tipoCombustivel
+                                     : v.cilindradas + ' cc, partida ' + v.tipoPartida;
+  [v.id, v.tipo, v.modelo.marca.nome, v.modelo.nome, v.ano, v.cor,
+   Number(v.preco).toLocaleString('pt-BR', {style: 'currency', currency: 'BRL'}),
+   v.quilometragem.toLocaleString('pt-BR'), v.status, detalhe]
+    .forEach(valor => tr.insertCell().textContent = valor);
+  tr.insertCell().append(botao('Editar', () => editar(v)), ' ', botao('Excluir', () => excluir(v)));
+  return tr;
+}
+
+function botao(texto, acao) {
+  const b = document.createElement('button');
+  b.textContent = texto;
+  b.onclick = acao;
+  return b;
+}
+
+function editar(v) {
+  const form = $('formVeiculo');
+  form.reset();
+  idEmEdicao = v.id;
+  for (const campo of ['tipo','ano','cor','preco','quilometragem','status','quantidadePortas','tipoCombustivel','cilindradas','tipoPartida']) {
+    form.elements[campo].value = v[campo] ?? '';
+  }
+  $('selModelo').value = v.modelo.id;
+  $('tipo').disabled = true;
+  $('tituloVeiculo').textContent = 'Editar veículo ' + v.id;
+  form.scrollIntoView();
+}
+
+async function excluir(v) {
+  if (!confirm('Remover veículo ' + v.id + '?')) return;
+  await executar(() => api('/api/veiculos/' + v.id, 'DELETE'), 'Veículo removido.');
+}
+
+async function executar(acao, mensagem) {
+  try {
+    await acao();
+    await carregar();
+    avisar(mensagem);
+  } catch (e) {
+    avisar(e.message, true);
+  }
+}
+
+$('formMarca').onsubmit = e => {
+  e.preventDefault();
+  executar(async () => { await api('/api/marcas', 'POST', dados(e.target)); e.target.reset(); }, 'Marca cadastrada.');
+};
+
+$('formModelo').onsubmit = e => {
+  e.preventDefault();
+  const d = dados(e.target);
+  executar(async () => {
+    await api('/api/modelos', 'POST', {nome: d.nome, marca: {id: Number(d.marcaId)}});
+    e.target.reset();
+  }, 'Modelo cadastrado.');
+};
+
+$('formVeiculo').onsubmit = e => {
+  e.preventDefault();
+  const form = e.target;
+  const corpo = {...dados(form), tipo: $('tipo').value};
+  const editando = idEmEdicao !== null;
+  executar(async () => {
+    await api(editando ? '/api/veiculos/' + idEmEdicao : '/api/veiculos', editando ? 'PUT' : 'POST', corpo);
+    form.reset();
+  }, editando ? 'Veículo atualizado.' : 'Veículo cadastrado.');
+};
+
+$('formVeiculo').onreset = () => {
+  idEmEdicao = null;
+  $('tipo').disabled = false;
+  $('tituloVeiculo').textContent = 'Cadastrar veículo';
+};
+
+$('formFiltro').onsubmit = e => { e.preventDefault(); executar(async () => {}, 'Filtro aplicado.'); };
+$('formFiltro').onreset = () => setTimeout(() => executar(async () => {}, 'Filtro limpo.'));
+
+executar(async () => {}, '');
+</script>
+</body>
+</html>
